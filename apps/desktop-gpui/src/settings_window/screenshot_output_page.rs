@@ -117,6 +117,36 @@ impl OutputPageState {
         if std::env::var("CAP_GPUI_AUTO_NAME_SHEET").is_ok_and(|value| value == "1") {
             cx.defer_in(window, |this, window, cx| this.open_name_sheet(window, cx));
         }
+        // Probe only: a timed walk through More options and Format for the proof clip.
+        if std::env::var("CAP_PROBE_OUTPUT_DEMO").is_ok_and(|value| value == "1") {
+            cx.spawn_in(window, async move |this, cx| {
+                let steps: [(u64, Option<&str>); 6] = [
+                    (2500, None),
+                    (1800, Some("jpeg")),
+                    (1800, Some("webp")),
+                    (1800, Some("png")),
+                    (1800, None),
+                    (0, None),
+                ];
+                for (index, (wait, format)) in steps.into_iter().enumerate() {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(wait))
+                        .await;
+                    let ok = this.update(cx, |this, cx| {
+                        match format {
+                            Some(format) => this.write_output(keys::FILE_FORMAT, Value::from(format), cx),
+                            None if index < 5 => this.toggle_more_options(cx),
+                            None => {}
+                        }
+                        tracing::info!(index, ?format, more = this.output.more_open, "probe: output demo step");
+                    });
+                    if ok.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
         Self {
             settings,
             sheet: None,
